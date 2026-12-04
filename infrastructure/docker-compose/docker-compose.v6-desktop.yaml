@@ -1,0 +1,38 @@
+services:
+  host:
+    build:
+      context: ../../apps/host
+      dockerfile: Dockerfile
+    container_name: vlr-host
+    ports:
+      - "3000:3000"
+    environment:
+      AUTH_SERVICE_URL: http://auth-service:3000
+      PORTFOLIO_SERVICE_URL: http://portfolio-service:3000
+      INGESTOR_SERVICE_URL: http://ingestor-service:3000
+      AI_SERVICE_URL: http://ai-copilot-service:3000
+      ANALYTICS_SERVICE_URL: http://analytics-service:3000
+    networks:
+      - vlr-network
+    depends_on:
+      - auth-service
+      - portfolio-service
+      - ingestor-service
+      - ai-copilot-service
+      - analytics-service
+
+  # Desktop client is a desktop binary, not a long-running container.
+  # Build it on the host or in CI:
+  #   pnpm --filter desktop-client dist
+  # This service exists only to document the build context.
+  desktop-client-builder:
+    build:
+      context: ../../apps/desktop-client
+      dockerfile: Dockerfile.builder
+    container_name: vlr-desktop-client-builder
+    profiles:
+      - desktop-build
+    volumes:
+      - ../../apps/desktop-client/release:/app/release
+    networks:
+      - vlr-network
