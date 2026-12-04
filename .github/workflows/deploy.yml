@@ -1,100 +1,100 @@
-name: Deploy to k3s
+# name: Deploy to k3s
 
-on:
-  workflow_run:
-    workflows: ["Docker Images"]
-    types: [completed]
-    branches: [main]
-  workflow_dispatch:
-    inputs:
-      environment:
-        description: "Target overlay"
-        required: true
-        default: dev
-        type: choice
-        options: [dev, prod]
+# on:
+#   workflow_run:
+#     workflows: ["Docker Images"]
+#     types: [completed]
+#     branches: [main]
+#   workflow_dispatch:
+#     inputs:
+#       environment:
+#         description: "Target overlay"
+#         required: true
+#         default: dev
+#         type: choice
+#         options: [dev, prod]
 
-permissions:
-  contents: read
+# permissions:
+#   contents: read
 
-concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: false
+# concurrency:
+#   group: deploy-${{ github.ref }}
+#   cancel-in-progress: false
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/vlr
+# env:
+#   REGISTRY: ghcr.io
+#   IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/vlr
 
-jobs:
-  deploy:
-    name: Deploy (${{ inputs.environment || 'dev' }})
-    runs-on: ubuntu-latest
-    # Only deploy on successful docker builds for main, or manual dispatch
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main')
-    environment:
-      name: ${{ inputs.environment || 'dev' }}
-    steps:
-      - name: Resolve environment
-        id: env
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "overlay=${{ inputs.environment }}" >> "$GITHUB_OUTPUT"
-            echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "overlay=dev" >> "$GITHUB_OUTPUT"
-            echo "sha=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
-          fi
+# jobs:
+#   deploy:
+#     name: Deploy (${{ inputs.environment || 'dev' }})
+#     runs-on: ubuntu-latest
+#     # Only deploy on successful docker builds for main, or manual dispatch
+#     if: >-
+#       github.event_name == 'workflow_dispatch' ||
+#       (github.event.workflow_run.conclusion == 'success' &&
+#        github.event.workflow_run.head_branch == 'main')
+#     environment:
+#       name: ${{ inputs.environment || 'dev' }}
+#     steps:
+#       - name: Resolve environment
+#         id: env
+#         run: |
+#           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+#             echo "overlay=${{ inputs.environment }}" >> "$GITHUB_OUTPUT"
+#             echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+#           else
+#             echo "overlay=dev" >> "$GITHUB_OUTPUT"
+#             echo "sha=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
+#           fi
 
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.env.outputs.sha }}
+#       - uses: actions/checkout@v4
+#         with:
+#           ref: ${{ steps.env.outputs.sha }}
 
-      - name: Verify cluster credentials
-        run: |
-          if [ -z "${{ secrets.KUBECONFIG_B64 }}" ]; then
-            echo "::error::KUBECONFIG_B64 secret is not set — cannot deploy"
-            exit 1
-          fi
+#       - name: Verify cluster credentials
+#         run: |
+#           if [ -z "${{ secrets.KUBECONFIG_B64 }}" ]; then
+#             echo "::error::KUBECONFIG_B64 secret is not set — cannot deploy"
+#             exit 1
+#           fi
 
-      - name: Set up kubeconfig
-        run: |
-          mkdir -p "$HOME/.kube"
-          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > "$HOME/.kube/config"
-          chmod 600 "$HOME/.kube/config"
+#       - name: Set up kubeconfig
+#         run: |
+#           mkdir -p "$HOME/.kube"
+#           echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > "$HOME/.kube/config"
+#           chmod 600 "$HOME/.kube/config"
 
-      - name: Install kubectl & kustomize
-        run: |
-          curl -sLO "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
-          sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
-          curl -sLo kustomize.tgz https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.4.3/kustomize_v5.4.3_linux_amd64.tar.gz
-          tar xzf kustomize.tgz
-          sudo install -o root -g root -m 0755 kustomize /usr/local/bin/kustomize
+#       - name: Install kubectl & kustomize
+#         run: |
+#           curl -sLO "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+#           sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+#           curl -sLo kustomize.tgz https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.4.3/kustomize_v5.4.3_linux_amd64.tar.gz
+#           tar xzf kustomize.tgz
+#           sudo install -o root -g root -m 0755 kustomize /usr/local/bin/kustomize
 
-      - name: Pin image tags to deployed SHA
-        env:
-          SHA: ${{ steps.env.outputs.sha }}
-        run: |
-          SHORT_SHA=$(echo "$SHA" | cut -c1-7)
-          OVERLAY="deploy/k8s/overlays/${{ steps.env.outputs.overlay }}"
-          for app in auth-service ingestor-service portfolio-service analytics-service \
-                     ai-copilot-service background-jobs-service host auth-profile-mf \
-                     terminal-mf portfolio-mf ai-copilot-mf; do
-            (cd "$OVERLAY" && kustomize edit set image \
-              "vlr/$app=${{ env.IMAGE_PREFIX }}/$app:sha-$SHORT_SHA")
-          done
-          echo "Pinned images to sha-$SHORT_SHA in $OVERLAY"
+#       - name: Pin image tags to deployed SHA
+#         env:
+#           SHA: ${{ steps.env.outputs.sha }}
+#         run: |
+#           SHORT_SHA=$(echo "$SHA" | cut -c1-7)
+#           OVERLAY="deploy/k8s/overlays/${{ steps.env.outputs.overlay }}"
+#           for app in auth-service ingestor-service portfolio-service analytics-service \
+#                      ai-copilot-service background-jobs-service host auth-profile-mf \
+#                      terminal-mf portfolio-mf ai-copilot-mf; do
+#             (cd "$OVERLAY" && kustomize edit set image \
+#               "vlr/$app=${{ env.IMAGE_PREFIX }}/$app:sha-$SHORT_SHA")
+#           done
+#           echo "Pinned images to sha-$SHORT_SHA in $OVERLAY"
 
-      - name: Apply manifests
-        run: kubectl apply -k "deploy/k8s/overlays/${{ steps.env.outputs.overlay }}"
+#       - name: Apply manifests
+#         run: kubectl apply -k "deploy/k8s/overlays/${{ steps.env.outputs.overlay }}"
 
-      - name: Wait for rollouts
-        run: |
-          for dep in auth-service ingestor-service portfolio-service analytics-service \
-                     ai-copilot-service background-jobs-service host auth-profile-mf \
-                     terminal-mf portfolio-mf ai-copilot-mf; do
-            echo "Waiting for $dep..."
-            kubectl -n vlr-apps rollout status "deploy/$dep" --timeout=300s
-          done
+#       - name: Wait for rollouts
+#         run: |
+#           for dep in auth-service ingestor-service portfolio-service analytics-service \
+#                      ai-copilot-service background-jobs-service host auth-profile-mf \
+#                      terminal-mf portfolio-mf ai-copilot-mf; do
+#             echo "Waiting for $dep..."
+#             kubectl -n vlr-apps rollout status "deploy/$dep" --timeout=300s
+#           done
