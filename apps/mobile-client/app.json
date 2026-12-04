@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "VLR Finance",
+    "slug": "vlr-finance-mobile",
+    "version": "0.1.0",
+    "scheme": "vlrfinance",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.vlr-finance.mobile"
+    },
+    "android": {
+      "package": "com.vlrfinance.mobile"
+    },
+    "plugins": ["expo-router", "expo-secure-store"],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
