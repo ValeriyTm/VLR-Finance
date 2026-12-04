@@ -36,12 +36,12 @@ async function refreshSession(): Promise<boolean> {
       });
       if (!res.ok) return false;
       const data = (await res.json()) as {
-        access_token: string;
-        refresh_token: string;
+        accessToken: string;
+        refreshToken: string;
       };
-      await window.desktop?.auth.storeRefreshToken(data.refresh_token);
+      await window.desktop?.auth.storeRefreshToken(data.refreshToken);
       // tokenRefreshed is dispatched by the caller via api.dispatch
-      pendingAccessToken = data.access_token;
+      pendingAccessToken = data.accessToken;
       return true;
     } catch {
       return false;
@@ -80,13 +80,14 @@ export const baseQueryWithReauth: BaseQueryFn<
   return result;
 };
 
-export interface LoginResponse {
-  user: User;
-  access_token: string;
-  refresh_token: string;
+export interface TokenPair {
+  accessToken: string;
+  refreshToken: string;
 }
 
-export interface RefreshResponse {
-  access_token: string;
-  refresh_token: string;
+export interface LoginResponse {
+  user: User;
+  tokens: TokenPair;
 }
+
+export type RefreshResponse = TokenPair;

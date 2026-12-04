@@ -1,0 +1,230 @@
+# Backend microservices. Image names are placeholders — overlays set the
+# real registry via the kustomize `images:` transformer.
+# All env mirrors docker-compose.v*.yaml with in-cluster DNS names.
+
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: auth-service, namespace: vlr-apps }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: auth-service } }
+  template:
+    metadata: { labels: { app: auth-service } }
+    spec:
+      containers:
+        - name: auth-service
+          image: vlr/auth-service:latest
+          ports: [{ containerPort: 3001 }]
+          env:
+            - { name: PORT, value: "3001" }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: POSTGRES_PASSWORD } }
+            - name: DATABASE_URL
+              value: "postgresql://postgres:$(POSTGRES_PASSWORD)@postgres-auth:5432/auth"
+            - name: JWT_ACCESS_SECRET
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: JWT_ACCESS_SECRET } }
+            - name: JWT_REFRESH_SECRET
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: JWT_REFRESH_SECRET } }
+            - name: ALLOWED_ORIGINS
+              value: "http://localhost,http://localhost:3000"
+          envFrom:
+            - configMapRef: { name: vlr-config }
+          readinessProbe:
+            httpGet: { path: /health, port: 3001 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: 3001 }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: auth-service, namespace: vlr-apps }
+spec:
+  selector: { app: auth-service }
+  ports: [{ port: 3001, targetPort: 3001 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: ingestor-service, namespace: vlr-apps }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: ingestor-service } }
+  template:
+    metadata: { labels: { app: ingestor-service } }
+    spec:
+      containers:
+        - name: ingestor-service
+          image: vlr/ingestor-service:latest
+          ports: [{ containerPort: 3003 }]
+          env:
+            - { name: PORT, value: "3003" }
+          envFrom:
+            - configMapRef: { name: vlr-config }
+          readinessProbe:
+            httpGet: { path: /health, port: 3003 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: ingestor-service, namespace: vlr-apps }
+spec:
+  selector: { app: ingestor-service }
+  ports: [{ port: 3003, targetPort: 3003 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: portfolio-service, namespace: vlr-apps }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: portfolio-service } }
+  template:
+    metadata: { labels: { app: portfolio-service } }
+    spec:
+      containers:
+        - name: portfolio-service
+          image: vlr/portfolio-service:latest
+          ports: [{ containerPort: 3005 }]
+          env:
+            - { name: PORT, value: "3005" }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: POSTGRES_PASSWORD } }
+            - name: DATABASE_URL
+              value: "postgresql://postgres:$(POSTGRES_PASSWORD)@postgres-portfolio:5432/portfolio"
+          envFrom:
+            - configMapRef: { name: vlr-config }
+          readinessProbe:
+            httpGet: { path: /health, port: 3005 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: portfolio-service, namespace: vlr-apps }
+spec:
+  selector: { app: portfolio-service }
+  ports: [{ port: 3005, targetPort: 3005 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: analytics-service, namespace: vlr-apps }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: analytics-service } }
+  template:
+    metadata: { labels: { app: analytics-service } }
+    spec:
+      containers:
+        - name: analytics-service
+          image: vlr/analytics-service:latest
+          # main.ts default PORT=3005; compose maps host 3006 -> container 3005
+          ports: [{ containerPort: 3005 }]
+          env:
+            - { name: PORT, value: "3005" }
+          envFrom:
+            - configMapRef: { name: vlr-config }
+          readinessProbe:
+            httpGet: { path: /health, port: 3005 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: analytics-service, namespace: vlr-apps }
+spec:
+  selector: { app: analytics-service }
+  ports: [{ port: 3005, targetPort: 3005 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: ai-copilot-service, namespace: vlr-apps }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: ai-copilot-service } }
+  template:
+    metadata: { labels: { app: ai-copilot-service } }
+    spec:
+      containers:
+        - name: ai-copilot-service
+          image: vlr/ai-copilot-service:latest
+          ports: [{ containerPort: 3007 }]
+          env:
+            - { name: PORT, value: "3007" }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: POSTGRES_PASSWORD } }
+            - name: DATABASE_URL
+              value: "postgresql://postgres:$(POSTGRES_PASSWORD)@postgres-ai:5432/ai"
+            - name: LANGFUSE_PUBLIC_KEY
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: LANGFUSE_PUBLIC_KEY, optional: true } }
+            - name: LANGFUSE_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: LANGFUSE_SECRET_KEY, optional: true } }
+          envFrom:
+            - configMapRef: { name: vlr-config }
+          readinessProbe:
+            httpGet: { path: /health, port: 3007 }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "2", memory: 2Gi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: ai-copilot-service, namespace: vlr-apps }
+spec:
+  selector: { app: ai-copilot-service }
+  ports: [{ port: 3007, targetPort: 3007 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: background-jobs-service, namespace: vlr-apps }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: background-jobs-service } }
+  template:
+    metadata: { labels: { app: background-jobs-service } }
+    spec:
+      containers:
+        - name: background-jobs-service
+          image: vlr/background-jobs-service:latest
+          ports: [{ containerPort: 3009 }]
+          env:
+            - { name: PORT, value: "3009" }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: POSTGRES_PASSWORD } }
+            - name: DATABASE_URL
+              value: "postgresql://postgres:$(POSTGRES_PASSWORD)@postgres-portfolio:5432/portfolio"
+            - name: MINIO_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: MINIO_ROOT_USER } }
+            - name: MINIO_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: MINIO_ROOT_PASSWORD } }
+          envFrom:
+            - configMapRef: { name: vlr-config }
+          readinessProbe:
+            httpGet: { path: /health, port: 3009 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: background-jobs-service, namespace: vlr-apps }
+spec:
+  selector: { app: background-jobs-service }
+  ports: [{ port: 3009, targetPort: 3009 }]

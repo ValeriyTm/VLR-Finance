@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vlr-system
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vlr-apps

@@ -1,6 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import { baseQueryWithReauth, LoginResponse, RefreshResponse } from './baseQuery';
-import type { User } from '@vlr-finance/schemas';
 
 export const desktopApi = createApi({
   reducerPath: 'desktopApi',
@@ -18,7 +17,7 @@ export const desktopApi = createApi({
       }),
     }),
 
-    register: builder.mutation<{ user: User }, { email: string; password: string; name?: string }>({
+    register: builder.mutation<LoginResponse, { email: string; password: string; name?: string }>({
       query: (body) => ({
         url: '/api/bff/desktop/auth/register',
         method: 'POST',
@@ -34,10 +33,11 @@ export const desktopApi = createApi({
       }),
     }),
 
-    logout: builder.mutation<void, void>({
-      query: () => ({
+    logout: builder.mutation<void, { refreshToken: string }>({
+      query: (body) => ({
         url: '/api/bff/desktop/auth/logout',
         method: 'POST',
+        body,
       }),
     }),
 

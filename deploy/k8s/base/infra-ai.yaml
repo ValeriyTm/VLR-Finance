@@ -1,0 +1,72 @@
+# AI infrastructure: Mem0 + Ollama.
+# NOTE: Mem0 upstream image is ghcr.io/mem0ai/mem0-api or a self-hosted
+# deployment depending on the project's Mem0 setup. The compose files only
+# reference MEM0_URL=http://mem0:8080 without defining the service, so this
+# manifest provides a placeholder Deployment that must be pointed at the
+# actual Mem0 server image/config used by the project.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: mem0, namespace: vlr-apps }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: mem0 } }
+  template:
+    metadata: { labels: { app: mem0 } }
+    spec:
+      containers:
+        - name: mem0
+          # TODO: replace with the Mem0 server image/version used by the project
+          image: mem0/mem0-api:latest
+          ports: [{ containerPort: 8080 }]
+          envFrom:
+            - configMapRef: { name: vlr-config }
+            - secretRef: { name: vlr-secrets, optional: true }
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: mem0, namespace: vlr-apps }
+spec:
+  selector: { app: mem0 }
+  ports: [{ port: 8080, targetPort: 8080 }]
+---
+# Ollama — runs the local LLM. Uses CPU by default; for GPU nodes add
+# resource limits / nvidia device plugin tolerations in the prod overlay.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: ollama, namespace: vlr-apps }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: ollama } }
+  template:
+    metadata: { labels: { app: ollama } }
+    spec:
+      containers:
+        - name: ollama
+          image: ollama/ollama:latest
+          ports: [{ containerPort: 11434 }]
+          # Models persist on the ollama-data PVC; pull models post-deploy:
+          #   kubectl exec -n vlr-apps deploy/ollama -- ollama pull <model>
+          resources:
+            requests: { cpu: 500m, memory: 2Gi }
+            limits: { cpu: "4", memory: 8Gi }
+          volumeMounts: [{ name: models, mountPath: /root/.ollama }]
+      volumes:
+        - name: models
+          persistentVolumeClaim: { claimName: ollama-models }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: ollama-models, namespace: vlr-apps }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 20Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: ollama, namespace: vlr-apps }
+spec:
+  selector: { app: ollama }
+  ports: [{ port: 11434, targetPort: 11434 }]

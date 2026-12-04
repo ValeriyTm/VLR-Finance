@@ -1,0 +1,490 @@
+# Stateful backing infrastructure for VLR Finance.
+# Mirrors docker-compose.base.yaml. All in namespace vlr-apps.
+# Secrets come from Secret/vlr-secrets (see deploy/k8s/secrets.example.yaml).
+# Dev overlay provides dev-only values; prod requires out-of-band secrets.
+
+# ---------- PostgreSQL x3 ----------
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: postgres-auth, namespace: vlr-apps }
+spec:
+  serviceName: postgres-auth
+  replicas: 1
+  selector: { matchLabels: { app: postgres-auth } }
+  template:
+    metadata: { labels: { app: postgres-auth } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports: [{ containerPort: 5432 }]
+          env:
+            - { name: POSTGRES_DB, value: auth }
+            - { name: POSTGRES_USER, value: postgres }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: POSTGRES_PASSWORD } }
+          readinessProbe:
+            exec: { command: [pg_isready, -U, postgres] }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+      volumes: [] # volumeClaimTemplates below
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres-auth, namespace: vlr-apps }
+spec:
+  selector: { app: postgres-auth }
+  ports: [{ port: 5432, targetPort: 5432 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: postgres-portfolio, namespace: vlr-apps }
+spec:
+  serviceName: postgres-portfolio
+  replicas: 1
+  selector: { matchLabels: { app: postgres-portfolio } }
+  template:
+    metadata: { labels: { app: postgres-portfolio } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports: [{ containerPort: 5432 }]
+          env:
+            - { name: POSTGRES_DB, value: portfolio }
+            - { name: POSTGRES_USER, value: postgres }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: POSTGRES_PASSWORD } }
+          readinessProbe:
+            exec: { command: [pg_isready, -U, postgres] }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 10Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres-portfolio, namespace: vlr-apps }
+spec:
+  selector: { app: postgres-portfolio }
+  ports: [{ port: 5432, targetPort: 5432 }]
+---
+# pgvector for AI/RAG
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: postgres-ai, namespace: vlr-apps }
+spec:
+  serviceName: postgres-ai
+  replicas: 1
+  selector: { matchLabels: { app: postgres-ai } }
+  template:
+    metadata: { labels: { app: postgres-ai } }
+    spec:
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg16
+          ports: [{ containerPort: 5432 }]
+          env:
+            - { name: POSTGRES_DB, value: ai }
+            - { name: POSTGRES_USER, value: postgres }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: POSTGRES_PASSWORD } }
+          readinessProbe:
+            exec: { command: [pg_isready, -U, postgres] }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 10Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres-ai, namespace: vlr-apps }
+spec:
+  selector: { app: postgres-ai }
+  ports: [{ port: 5432, targetPort: 5432 }]
+
+# ---------- Redis ----------
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: redis, namespace: vlr-apps }
+spec:
+  serviceName: redis
+  replicas: 1
+  selector: { matchLabels: { app: redis } }
+  template:
+    metadata: { labels: { app: redis } }
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports: [{ containerPort: 6379 }]
+          args: ["redis-server", "--appendonly", "yes"]
+          readinessProbe:
+            exec: { command: [redis-cli, ping] }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          volumeMounts: [{ name: data, mountPath: /data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 2Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis, namespace: vlr-apps }
+spec:
+  selector: { app: redis }
+  ports: [{ port: 6379, targetPort: 6379 }]
+
+# ---------- Kafka (KRaft single broker, mirrors compose) ----------
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: kafka, namespace: vlr-apps }
+spec:
+  serviceName: kafka
+  replicas: 1
+  selector: { matchLabels: { app: kafka } }
+  template:
+    metadata: { labels: { app: kafka } }
+    spec:
+      containers:
+        - name: kafka
+          image: confluentinc/cp-kafka:7.6.0
+          ports:
+            - { containerPort: 29092, name: plaintext }
+            - { containerPort: 29093, name: controller }
+            - { containerPort: 9092, name: plaintext-host }
+          env:
+            - { name: KAFKA_NODE_ID, value: "1" }
+            - { name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT" }
+            - { name: KAFKA_ADVERTISED_LISTENERS, value: "PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092" }
+            - { name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS, value: "0" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_REREPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_PROCESS_ROLES, value: "broker,controller" }
+            - { name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@localhost:29093" }
+            - { name: KAFKA_LISTENERS, value: "PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:9092" }
+            - { name: KAFKA_INTER_BROKER_LISTENER_NAME, value: "PLAINTEXT" }
+            - { name: KAFKA_CONTROLLER_LISTENER_NAMES, value: "CONTROLLER" }
+            - { name: KAFKA_LOG_DIRS, value: "/var/lib/kafka/data" }
+            - { name: CLUSTER_ID, value: "MkU3OEVBNTcwNTJENDM2Qk" }
+            - { name: KAFKA_AUTO_CREATE_TOPICS_ENABLE, value: "true" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "1" }
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "2", memory: 2Gi }
+          volumeMounts: [{ name: data, mountPath: /var/lib/kafka/data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 10Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: kafka, namespace: vlr-apps }
+spec:
+  selector: { app: kafka }
+  ports:
+    - { name: plaintext, port: 29092, targetPort: 29092 }
+    - { name: plaintext-host, port: 9092, targetPort: 9092 }
+
+# ---------- ksqlDB ----------
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: ksqldb-server, namespace: vlr-apps }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: ksqldb-server } }
+  template:
+    metadata: { labels: { app: ksqldb-server } }
+    spec:
+      containers:
+        - name: ksqldb
+          image: confluentinc/ksqldb-server:0.29.0
+          ports: [{ containerPort: 8088 }]
+          env:
+            - { name: KSQL_BOOTSTRAP_SERVERS, value: "kafka:29092" }
+            - { name: KSQL_KSQL_SERVICE_ID, value: "ksqldb_analytics_cluster_" }
+            - { name: KSQL_KSQL_STREAMS_PROCESSING_GUARANTEE, value: "at_least_once" }
+            - { name: KSQL_KSQL_COMMAND_TOPIC_REPLICATION_FACTOR, value: "1" }
+            - { name: KSQL_KSQL_INTERNAL_TRANSIENT_QUERIES_RECOVERY_LOG_REPLICATION_FACTOR, value: "1" }
+            - { name: KSQL_KSQL_STREAMS_REPLICATION_FACTOR, value: "1" }
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: ksqldb-server, namespace: vlr-apps }
+spec:
+  selector: { app: ksqldb-server }
+  ports: [{ port: 8088, targetPort: 8088 }]
+
+# ---------- RabbitMQ ----------
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: rabbitmq, namespace: vlr-apps }
+spec:
+  serviceName: rabbitmq
+  replicas: 1
+  selector: { matchLabels: { app: rabbitmq } }
+  template:
+    metadata: { labels: { app: rabbitmq } }
+    spec:
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:3.12-management-alpine
+          ports:
+            - { containerPort: 5672 }
+            - { containerPort: 15672 }
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: RABBITMQ_PASSWORD } }
+          readinessProbe:
+            exec: { command: [rabbitmq-diagnostics, ping] }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts: [{ name: data, mountPath: /var/lib/rabbitmq }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: rabbitmq, namespace: vlr-apps }
+spec:
+  selector: { app: rabbitmq }
+  ports:
+    - { port: 5672, targetPort: 5672 }
+    - { port: 15672, targetPort: 15672 }
+
+# ---------- MinIO ----------
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: minio, namespace: vlr-apps }
+spec:
+  serviceName: minio
+  replicas: 1
+  selector: { matchLabels: { app: minio } }
+  template:
+    metadata: { labels: { app: minio } }
+    spec:
+      containers:
+        - name: minio
+          image: alpine/minio:RELEASE.2025-10-15T17-29-55Z
+          args: ["server", "/data", "--console-address", ":9001"]
+          ports:
+            - { containerPort: 9000 }
+            - { containerPort: 9001 }
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: MINIO_ROOT_USER } }
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: MINIO_ROOT_PASSWORD } }
+          readinessProbe:
+            httpGet: { path: /minio/health/live, port: 9000 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts: [{ name: data, mountPath: /data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 20Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: minio, namespace: vlr-apps }
+spec:
+  selector: { app: minio }
+  ports:
+    - { port: 9000, targetPort: 9000 }
+    - { port: 9001, targetPort: 9001 }
+---
+# Bucket init job (mirrors minio-init compose service)
+apiVersion: batch/v1
+kind: Job
+metadata: { name: minio-init, namespace: vlr-apps }
+spec:
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: mc
+          image: alpine/minio:RELEASE.2025-10-15T17-29-55Z
+          command:
+            - /bin/sh
+            - -c
+            - |
+              until mc alias set myminio http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"; do
+                echo 'Waiting for MinIO...'; sleep 2;
+              done
+              mc mb --ignore-existing myminio/logs-bucket || true
+              mc mb --ignore-existing myminio/images-bucket || true
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: MINIO_ROOT_USER } }
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: vlr-secrets, key: MINIO_ROOT_PASSWORD } }
+
+# ---------- ClickHouse ----------
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: clickhouse, namespace: vlr-apps }
+spec:
+  serviceName: clickhouse
+  replicas: 1
+  selector: { matchLabels: { app: clickhouse } }
+  template:
+    metadata: { labels: { app: clickhouse } }
+    spec:
+      containers:
+        - name: clickhouse
+          image: clickhouse/clickhouse-server:24.3-alpine
+          ports:
+            - { containerPort: 8123 }
+            - { containerPort: 9000 }
+          readinessProbe:
+            exec: { command: [clickhouse-client, "--query", "SELECT 1"] }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "2", memory: 2Gi }
+          volumeMounts: [{ name: data, mountPath: /var/lib/clickhouse }]
+      # NOTE: init SQL from infrastructure/scripts/init-clickhouse.sh should be
+      # mounted via a ConfigMap in overlays that need analytics schema.
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 20Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: clickhouse, namespace: vlr-apps }
+spec:
+  selector: { app: clickhouse }
+  ports:
+    - { port: 8123, targetPort: 8123 }
+    - { port: 9000, targetPort: 9000 }
+
+# ---------- Debezium (Kafka Connect) ----------
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: debezium, namespace: vlr-apps }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: debezium } }
+  template:
+    metadata: { labels: { app: debezium } }
+    spec:
+      containers:
+        - name: connect
+          image: debezium/connect:2.5
+          ports: [{ containerPort: 8083 }]
+          env:
+            - { name: BOOTSTRAP_SERVERS, value: "kafka:29092" }
+            - { name: GROUP_ID, value: "k8s-connect-group" }
+            - { name: CONFIG_STORAGE_TOPIC, value: "k8s-connect-configs" }
+            - { name: OFFSET_STORAGE_TOPIC, value: "k8s-connect-offsets" }
+            - { name: STATUS_STORAGE_TOPIC, value: "k8s-connect-status" }
+            - { name: KEY_CONVERTER, value: "org.apache.kafka.connect.json.JsonConverter" }
+            - { name: VALUE_CONVERTER, value: "org.apache.kafka.connect.json.JsonConverter" }
+            - { name: INTERNAL_KEY_CONVERTER, value: "org.apache.kafka.connect.json.JsonConverter" }
+            - { name: INTERNAL_VALUE_CONVERTER, value: "org.apache.kafka.connect.json.JsonConverter" }
+            # Connector configs live in infrastructure/scripts/debezium-connectors
+            # — mount via ConfigMap in overlays if auto-registration is needed.
+          resources:
+            requests: { cpu: 250m, memory: 1Gi }
+            limits: { cpu: "2", memory: 2Gi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: debezium, namespace: vlr-apps }
+spec:
+  selector: { app: debezium }
+  ports: [{ port: 8083, targetPort: 8083 }]
+
+# ---------- Vector ----------
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: vector, namespace: vlr-apps }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: vector } }
+  template:
+    metadata: { labels: { app: vector } }
+    spec:
+      containers:
+        - name: vector
+          image: timberio/vector:0.36.0-alpine
+          ports: [{ containerPort: 8686 }]
+          # vector.toml mounted via ConfigMap 'vector-config' (see overlays)
+          command: ["--config", "/etc/vector/vector.toml"]
+          volumeMounts:
+            - { name: config, mountPath: /etc/vector }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+      volumes:
+        - name: config
+          configMap: { name: vector-config }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: vector, namespace: vlr-apps }
+spec:
+  selector: { app: vector }
+  ports: [{ port: 8686, targetPort: 8686 }]
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: vector-config, namespace: vlr-apps }
+data:
+  vector.toml: |
+    # Minimal Vector config — replace with infrastructure/docker/vector.toml
+    # content via overlay when log shipping to MinIO is required.
+    [api]
+    enabled = true
+    address = "0.0.0.0:8686"
+    [sources.dummy]
+    type = "demo_logs"
+    format = "syslog"
+    interval = 1
+    [sinks.console]
+    type = "console"
+    inputs = ["dummy"]
+    encoding.codec = "json"

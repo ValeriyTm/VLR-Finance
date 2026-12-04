@@ -1,0 +1,66 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+# Prod overlay: NO secrets committed. Create vlr-secrets out-of-band first:
+#   kubectl create secret generic vlr-secrets -n vlr-apps --from-literal=...
+# (see deploy/k8s/secrets.example.yaml)
+
+# Point all images at your production registry:
+images:
+  - name: vlr/auth-service
+    newName: registry.example.com/vlr/auth-service
+    newTag: "1.0.0"
+  - name: vlr/ingestor-service
+    newName: registry.example.com/vlr/ingestor-service
+    newTag: "1.0.0"
+  - name: vlr/portfolio-service
+    newName: registry.example.com/vlr/portfolio-service
+    newTag: "1.0.0"
+  - name: vlr/analytics-service
+    newName: registry.example.com/vlr/analytics-service
+    newTag: "1.0.0"
+  - name: vlr/ai-copilot-service
+    newName: registry.example.com/vlr/ai-copilot-service
+    newTag: "1.0.0"
+  - name: vlr/background-jobs-service
+    newName: registry.example.com/vlr/background-jobs-service
+    newTag: "1.0.0"
+  - name: vlr/host
+    newName: registry.example.com/vlr/host
+    newTag: "1.0.0"
+  - name: vlr/auth-profile-mf
+    newName: registry.example.com/vlr/auth-profile-mf
+    newTag: "1.0.0"
+  - name: vlr/terminal-mf
+    newName: registry.example.com/vlr/terminal-mf
+    newTag: "1.0.0"
+  - name: vlr/portfolio-mf
+    newName: registry.example.com/vlr/portfolio-mf
+    newTag: "1.0.0"
+  - name: vlr/ai-copilot-mf
+    newName: registry.example.com/vlr/ai-copilot-mf
+    newTag: "1.0.0"
+
+# TLS: create a cert secret, then uncomment and set the host below:
+#   kubectl create secret tls vlr-tls -n vlr-apps --cert=... --key=...
+# patches:
+#   - target: { kind: Ingress }
+#     patch: |-
+#       - op: add
+#         path: /spec/tls
+#         value:
+#           - hosts: ["finance.example.com"]
+#             secretName: vlr-tls
+#   - target: { kind: Ingress }
+#     patch: |-
+#       - op: replace
+#         path: /spec/rules/0/host
+#         value: "finance.example.com"
+
+# Optional hardening for prod:
+# replicas:
+#   - name: auth-service
+#     count: 2

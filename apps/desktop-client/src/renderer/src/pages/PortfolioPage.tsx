@@ -25,7 +25,8 @@ export default function PortfolioPage() {
 
   const onLogout = async () => {
     try {
-      await logout().unwrap();
+      const refreshToken = await window.desktop?.auth.getRefreshToken();
+      if (refreshToken) await logout({ refreshToken }).unwrap();
     } finally {
       await window.desktop?.auth.clearTokens();
       dispatch(loggedOut());

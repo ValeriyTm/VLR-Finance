@@ -1,0 +1,292 @@
+# Ingress resources replicating infrastructure/docker/nginx.conf.
+# nginx: location /api/auth/ { proxy_pass http://auth-service/; } strips the
+# prefix -> ingress-nginx rewrite-target does the same.
+#
+# Route map (parity checklist):
+#   /api/auth/        -> auth-service:3001        (strip /api/auth)
+#   /api/portfolio/   -> portfolio-service:3005   (strip /api/portfolio)
+#   /api/analytics/   -> analytics-service:3005   (strip /api/analytics)
+#   /api/ai/          -> ai-copilot-service:3007  (strip /api/ai)
+#   /api/ingestor/    -> ingestor-service:3003    (strip /api/ingestor)
+#   /api/jobs/        -> background-jobs-service:3009 (strip /api/jobs)
+#   /api/bff/desktop/ -> host:3000 (SSE: buffering off)
+#   /api/bff/mobile/  -> host:3000 (SSE: buffering off)
+#   /api/bff/         -> host:3000
+#   /auth-profile/    -> auth-profile-mf:3002     (strip prefix)
+#   /terminal/        -> terminal-mf:3004         (strip prefix)
+#   /portfolio/       -> portfolio-mf:3006        (strip prefix)
+#   /ai-copilot/      -> ai-copilot-mf:3008       (strip prefix)
+#   /                -> host:3000
+#   /health           -> static 200 (see health-ingress below -> host /)
+#
+# NOTE: ingress-nginx matches the longest path prefix, so the specific
+# /api/bff/* rules take precedence over /api/* rules automatically.
+# ingress-nginx requires one rewrite-target per path, so each service gets
+# its own Ingress with a single rule.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-api-auth
+  namespace: vlr-apps
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: "/$2"
+    nginx.ingress.kubernetes.io/proxy-body-size: "100k"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api/auth(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: auth-service, port: { number: 3001 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-api-portfolio
+  namespace: vlr-apps
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: "/$2"
+    nginx.ingress.kubernetes.io/proxy-body-size: "100k"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api/portfolio(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: portfolio-service, port: { number: 3005 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-api-analytics
+  namespace: vlr-apps
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: "/$2"
+    nginx.ingress.kubernetes.io/proxy-body-size: "100k"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api/analytics(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: analytics-service, port: { number: 3005 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-api-ai
+  namespace: vlr-apps
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: "/$2"
+    nginx.ingress.kubernetes.io/proxy-body-size: "100k"
+    # AI chat streams SSE
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api/ai(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: ai-copilot-service, port: { number: 3007 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-api-ingestor
+  namespace: vlr-apps
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: "/$2"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api/ingestor(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: ingestor-service, port: { number: 3003 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-api-jobs
+  namespace: vlr-apps
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: "/$2"
+    nginx.ingress.kubernetes.io/proxy-body-size: "100k"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api/jobs(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: background-jobs-service, port: { number: 3009 } }
+---
+# BFF routes -> host (token-based desktop/mobile + cookie-based web).
+# /api/bff/desktop/ and /api/bff/mobile/ are matched before /api/bff/
+# by longest-prefix rule.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-bff-desktop
+  namespace: vlr-apps
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-cache: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api/bff/desktop
+            pathType: Prefix
+            backend:
+              service: { name: host, port: { number: 3000 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-bff-mobile
+  namespace: vlr-apps
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-cache: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api/bff/mobile
+            pathType: Prefix
+            backend:
+              service: { name: host, port: { number: 3000 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-bff-web
+  namespace: vlr-apps
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api/bff
+            pathType: Prefix
+            backend:
+              service: { name: host, port: { number: 3000 } }
+---
+# Micro-frontend routes. nginx.conf strips the prefix
+# (proxy_pass http://<mf>/), so rewrite-target mirrors that.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-mf-auth-profile
+  namespace: vlr-apps
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: "/$2"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /auth-profile(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: auth-profile-mf, port: { number: 3002 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-mf-terminal
+  namespace: vlr-apps
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: "/$2"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /terminal(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: terminal-mf, port: { number: 3004 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-mf-portfolio
+  namespace: vlr-apps
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: "/$2"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /portfolio(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: portfolio-mf, port: { number: 3006 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-mf-ai-copilot
+  namespace: vlr-apps
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: "/$2"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /ai-copilot(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: { name: ai-copilot-mf, port: { number: 3008 } }
+---
+# Host app catches everything else (/, /health handled by app).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vlr-host
+  namespace: vlr-apps
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: host, port: { number: 3000 } }

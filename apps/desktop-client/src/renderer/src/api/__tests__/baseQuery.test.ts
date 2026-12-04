@@ -43,7 +43,7 @@ describe('baseQueryWithReauth', () => {
   beforeEach(() => {
     refreshCalls.length = 0;
     refreshResponse = new Response(
-      JSON.stringify({ access_token: 'new-access', refresh_token: 'new-refresh' }),
+      JSON.stringify({ accessToken: 'new-access', refreshToken: 'new-refresh' }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     );
     (globalThis as any).fetch = vi.fn(async () => refreshResponse);

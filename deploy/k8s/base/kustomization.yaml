@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - networkpolicy.yaml
+  - ingress-controller.yaml
+  - ingress.yaml
+  - infra-data.yaml
+  - infra-ai.yaml
+  - apps-backend.yaml
+  - apps-frontend.yaml
+
+# App images are placeholders (vlr/<app>:latest). Overlays MUST set the
+# real registry via the `images:` transformer, e.g.:
+#   images:
+#     - name: vlr/auth-service
+#       newName: registry.example.com/vlr/auth-service
+#       newTag: "2026.01.0"
+# Build/push per app: docker build -f apps/<app>/Dockerfile -t vlr/<app>:<tag> .
+
+commonLabels:
+  app.kubernetes.io/part-of: vlr-finance
+
+# NOTE: ingress-nginx lives in namespace `ingress-nginx`, not vlr-apps.
+# namespace.yaml creates vlr-system + vlr-apps; the controller file sets its
+# own namespace explicitly, so it is safe under this kustomization.

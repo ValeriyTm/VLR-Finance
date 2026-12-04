@@ -23,8 +23,8 @@ export default function LoginPage() {
     setServerError('');
     try {
       const res = await login(data).unwrap();
-      await window.desktop?.auth.storeRefreshToken(res.refresh_token);
-      dispatch(setCredentials({ user: res.user, accessToken: res.access_token }));
+      await window.desktop?.auth.storeRefreshToken(res.tokens.refreshToken);
+      dispatch(setCredentials({ user: res.user, accessToken: res.tokens.accessToken }));
       navigate('/portfolio');
     } catch (e) {
       setServerError('Invalid credentials');

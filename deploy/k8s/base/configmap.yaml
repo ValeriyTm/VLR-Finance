@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vlr-config
+  namespace: vlr-apps
+data:
+  # In-cluster DNS names (same namespace -> short names resolve)
+  AUTH_SERVICE_URL: "http://auth-service:3001"
+  PORTFOLIO_SERVICE_URL: "http://portfolio-service:3005"
+  ANALYTICS_SERVICE_URL: "http://analytics-service:3005"
+  AI_SERVICE_URL: "http://ai-copilot-service:3007"
+  INGESTOR_SERVICE_URL: "http://ingestor-service:3003"
+  JOBS_SERVICE_URL: "http://background-jobs-service:3009"
+  HOST_URL: "http://host:3000"
+  # Data services
+  REDIS_URL: "redis://redis:6379"
+  KAFKA_BROKERS: "kafka:29092"
+  RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672"
+  CLICKHOUSE_URL: "http://clickhouse:8123"
+  MINIO_ENDPOINT: "http://minio:9000"
+  MEM0_URL: "http://mem0:8080"
+  OLLAMA_URL: "http://ollama:11434"
+  # Feature flags
+  MOCK_STRATEGY: "true"
+  SYMBOLS: "btcusdt,ethusdt"
+  MOCK_INTERVAL: "1000"
+  BINANCE_WS_URL: "wss://stream.binance.com:9443/ws"
+  MAX_RECONNECT_ATTEMPTS: "10"
+  RECONNECT_INTERVAL: "5000"
+  KSQL_BOOTSTRAP_SERVERS: "kafka:29092"
+  KAFKA_STATUS_STORAGE_TOPIC: "k8s-ksql-status"
+  KSQL_KSQL_SERVICE_ID: "ksqldb_analytics_cluster_"
